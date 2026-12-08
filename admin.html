@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="mn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Dinoland – Удирдлагын самбар</title>
+<link rel="icon" href="favicon.png">
+<style>
+:root{--green:#1E7F3B;--ink:#10231A;--muted:#5A6B62;--line:#E3E9E4;--bg:#fff;--bg2:#F5F8F4;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--ink:#F1F7F3;--muted:#A3B5AA;--line:#27382D;--bg:#0F1A14;--bg2:#17271F;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:500 16px/1.5 'Segoe UI',system-ui,Arial,sans-serif}
+.w{max-width:960px;margin:0 auto;padding:16px}
+.top{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:10px}
+.top img{height:40px;background:#10231A;border-radius:14px;padding:6px 12px}
+h1{font-size:1.3rem;margin:0}
+.box{background:var(--bg2);border:1px solid var(--line);border-radius:20px;padding:18px;margin:14px 0}
+label{display:block;font-weight:700;font-size:.85rem;margin:10px 0 4px}
+input,select{width:100%;border:1.5px solid var(--line);background:var(--bg);color:var(--ink);border-radius:10px;padding:9px;font:inherit}
+.btn{border:0;background:var(--green);color:#fff;font:800 1rem inherit;padding:11px 22px;border-radius:99px;cursor:pointer}
+.btn.o{background:transparent;color:var(--ink);border:2px solid var(--ink)}
+.btn:disabled{opacity:.5;cursor:wait}
+.row{display:grid;grid-template-columns:72px 1fr 110px 110px 170px auto auto;gap:8px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+.row img,.ph{width:64px;height:64px;border-radius:12px;object-fit:cover;background:var(--bg2);display:grid;place-items:center;font-size:.7rem;color:var(--muted)}
+.row label{margin:0;display:flex;gap:4px;align-items:center;white-space:nowrap}
+.row label input{width:auto}
+.bar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;position:sticky;top:0;background:var(--bg);padding:10px 0;z-index:5}
+#msg{font-weight:700}.err{color:#E5484D}.ok{color:var(--green)}
+small{color:var(--muted)}
+.del{background:none;border:0;cursor:pointer;font-size:1.1rem}
+@media(max-width:760px){.row{grid-template-columns:72px 1fr 1fr}.row>:nth-child(2){grid-column:2/4}}
+</style>
+</head>
+<body>
+<div class="w">
+  <div class="top"><img src="logo.png" alt="Dinoland"><h1>Удирдлагын самбар</h1><a href="index.html" style="margin-left:auto">← Дэлгүүр рүү</a></div>
+
+  <section class="box" id="login">
+    <b>GitHub-тай холбогдох</b><br><small>Дэлгэрэнгүй заавар README.md файлд бий. Токен зөвхөн таны хөтөч дээр хадгалагдана.</small>
+    <label for="o">GitHub хэрэглэгчийн нэр</label><input id="o" autocomplete="username">
+    <label for="r">Репозиторийн нэр</label><input id="r" value="dinoland">
+    <label for="b">Branch</label><input id="b" value="main">
+    <label for="t">Токен (Personal access token)</label><input id="t" type="password" autocomplete="off">
+    <label style="display:flex;gap:8px;align-items:center;font-weight:600"><input type="checkbox" id="rem" style="width:auto"> Энэ төхөөрөмж дээр сануулах</label>
+    <p><button class="btn" id="go">Холбогдох</button> <span id="lmsg" class="err" role="alert"></span></p>
+  </section>
+
+  <section id="ed" hidden>
+    <div class="bar">
+      <button class="btn o" id="add">+ Бараа нэмэх</button>
+      <button class="btn" id="save">Хадгалах ба сайтад нийтлэх</button>
+      <span id="msg" role="status"></span>
+    </div>
+    <small>Хадгалснаас хойш 1–2 минутын дараа сайт дээр харагдана. Зураг автоматаар жижигрэнэ.</small>
+    <div id="list"></div>
+  </section>
+</div>
+
+<script>
+const $=s=>document.querySelector(s);
+const CAT={dino:'Дино ба тоглоом',cloth:'Хүүхдийн хувцас',edu:'Боловсролын тоглоом'};
+const DEF={dino:['dino','#1E7F3B','#CDEFD8'],cloth:['shirt','#6EC6F0','#E1F3FD'],edu:['blocks','#F5C518','#CDEFD8']};
+const esc=t=>String(t).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const u8=s=>btoa(unescape(encodeURIComponent(s)));
+const d8=b=>decodeURIComponent(escape(atob(b.replace(/\s/g,''))));
+let cfg={},P=[],sha='',dirty=false;
+
+try{const c=JSON.parse(localStorage.getItem('dl-admin')||'null');if(c){$('#o').value=c.owner||'';$('#r').value=c.repo||'dinoland';$('#b').value=c.branch||'main';$('#t').value=c.token||'';$('#rem').checked=true}}catch(e){}
+
+function say(t,bad){const m=$('#msg');m.textContent=t;m.className=bad?'err':'ok'}
+async function gh(path,opt){
+  const o=opt||{};
+  const url=`https://api.github.com/repos/${cfg.owner}/${cfg.repo}/contents/${path}`+(o.method==='PUT'?'':`?ref=${encodeURIComponent(cfg.branch)}`);
+  const r=await fetch(url,{...o,headers:{Authorization:'Bearer '+cfg.token,Accept:'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28'}});
+  if(r.ok)return r.json();
+  const e=new Error(String(r.status));e.status=r.status;throw e;
+}
+const why=e=>({401:'Токен буруу эсвэл хугацаа дууссан байна.',403:'Токенд энэ репозиторид бичих эрх алга (Contents: Read and write).',404:'Репозитори, branch эсвэл products.json олдсонгүй. Нэрээ шалгана уу.',409:'Өөр газар өөрчлөлт орсон байна. Хуудсаа дахин ачаална уу.',422:'Хадгалах үед зөрчил гарлаа. Хуудсаа дахин ачаална уу.'}[e.status]||'Алдаа гарлаа. Интернэтээ шалгаад дахин оролдоно уу.');
+
+$('#go').onclick=async()=>{
+  cfg={owner:$('#o').value.trim(),repo:$('#r').value.trim(),branch:$('#b').value.trim()||'main',token:$('#t').value.trim()};
+  if(!cfg.owner||!cfg.repo||!cfg.token){$('#lmsg').textContent='Бүх талбарыг бөглөнө үү.';return}
+  $('#lmsg').textContent='';$('#go').disabled=true;
+  try{
+    const j=await gh('products.json');sha=j.sha;P=JSON.parse(d8(j.content));
+    try{if($('#rem').checked)localStorage.setItem('dl-admin',JSON.stringify(cfg));else localStorage.removeItem('dl-admin')}catch(e){}
+    $('#login').hidden=true;$('#ed').hidden=false;draw();
+  }catch(e){$('#lmsg').textContent=e.status?why(e):'Файлыг уншиж чадсангүй.'}
+  $('#go').disabled=false;
+};
+
+function draw(){
+  $('#list').innerHTML=P.map((p,i)=>{const src=p._prev||p.img;return `<div class="row" data-i="${i}">
+   ${src?`<img src="${esc(src)}" alt="">`:'<div class="ph">зураггүй</div>'}
+   <input data-f="n" value="${esc(p.n)}" aria-label="Нэр">
+   <input data-f="p" type="number" min="0" step="500" value="${+p.p||0}" aria-label="Үнэ ₮" placeholder="Үнэ ₮">
+   <input data-f="o" type="number" min="0" step="500" value="${+p.o||''}" aria-label="Хуучин үнэ" placeholder="Хуучин үнэ">
+   <select data-f="c" aria-label="Ангилал">${Object.entries(CAT).map(([k,v])=>`<option value="${k}"${p.c===k?' selected':''}>${v}</option>`).join('')}</select>
+   <label><input type="checkbox" data-f="f"${p.f?' checked':''}> Онцлох</label>
+   <span style="display:flex;gap:6px;align-items:center"><label class="btn o" style="padding:6px 12px;font-size:.8rem;cursor:pointer">Зураг<input type="file" accept="image/*" data-img hidden></label><button class="del" data-del aria-label="Устгах">🗑</button></span></div>`}).join('')||'<p>Бараа алга. «Бараа нэмэх» дарна уу.</p>';
+}
+const mark=()=>{dirty=true;say('Хадгалаагүй өөрчлөлт байна')};
+$('#list').addEventListener('input',e=>{
+  const t=e.target,row=t.closest('.row');if(!row||!t.dataset.f)return;const p=P[row.dataset.i],f=t.dataset.f;
+  if(f==='n')p.n=t.value;else if(f==='p')p.p=Math.max(0,+t.value||0);else if(f==='o')p.o=Math.max(0,+t.value||0);
+  else if(f==='f')p.f=t.checked?1:0;
+  else if(f==='c'){p.c=t.value;if(!p.img&&!p._prev){const d=DEF[t.value];p.s=d[0];p.col=d[1];p.bg=d[2]}}
+  mark()});
+$('#list').addEventListener('change',e=>{
+  const t=e.target;if(!t.matches('[data-img]')||!t.files[0])return;const p=P[t.closest('.row').dataset.i];
+  const fr=new FileReader();fr.onload=()=>{const im=new Image();im.onload=()=>{
+    const k=Math.min(1,700/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=Math.round(im.width*k);c.height=Math.round(im.height*k);
+    const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(im,0,0,c.width,c.height);
+    p._prev=c.toDataURL('image/jpeg',.82);draw();mark()};im.src=fr.result};fr.readAsDataURL(t.files[0])});
+$('#list').addEventListener('click',e=>{
+  const b=e.target.closest('[data-del]');if(!b)return;
+  if(b.dataset.sure){P.splice(b.closest('.row').dataset.i,1);draw();mark()}
+  else{b.dataset.sure=1;b.textContent='Устгах уу?';setTimeout(()=>{b.dataset.sure='';b.textContent='🗑'},2500)}});
+$('#add').onclick=()=>{const d=DEF.dino;P.push({id:Math.max(0,...P.map(x=>+x.id||0))+1,n:'Шинэ бараа',c:'dino',p:10000,o:0,s:d[0],col:d[1],bg:d[2],f:0});draw();mark();scrollTo(0,document.body.scrollHeight)};
+
+$('#save').onclick=async()=>{
+  const btn=$('#save');btn.disabled=true;say('Хадгалж байна...');
+  try{
+    for(const p of P){
+      if(!p._prev)continue;
+      const path=`images/p${p.id}-${Date.now()}.jpg`;
+      await gh(path,{method:'PUT',body:JSON.stringify({message:'Зураг нэмэв',content:p._prev.split(',')[1],branch:cfg.branch})});
+      p.img=path;delete p._prev;
+    }
+    const clean=P.map(({_prev,...q})=>q);
+    const r=await gh('products.json',{method:'PUT',body:JSON.stringify({message:'Барааны жагсаалт шинэчлэв',content:u8(JSON.stringify(clean,null,1)),sha,branch:cfg.branch})});
+    sha=r.content.sha;dirty=false;draw();say('Хадгалагдлаа. 1–2 минутын дараа сайт шинэчлэгдэнэ.');
+  }catch(e){say(e.status?why(e):'Хадгалж чадсангүй. Дахин оролдоно уу.',true)}
+  btn.disabled=false;
+};
+addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.returnValue=''}});
+</script>
+</body>
+</html>
